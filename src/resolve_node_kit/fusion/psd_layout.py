@@ -54,7 +54,7 @@ def parse(s):
             # Folder annotations are not processing nodes or canvas edges.
             if reg=='Underlay':continue
             if n in nodes:raise ValueError('Duplicate tool '+n)
-            pm=re.compile(r'^'+re.escape(inner)+r'ViewInfo\s*=\s*(?:OperatorInfo|GroupInfo|StickyNoteInfo)\s*\{\s*Pos\s*=\s*\{\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')\s*\}',re.M)
+            pm=re.compile(r'^'+re.escape(inner)+r'ViewInfo\s*=\s*(?:OperatorInfo|GroupInfo|StickyNoteInfo|PipeRouterInfo)\s*\{\s*Pos\s*=\s*\{\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')\s*\}',re.M)
             ps=list(pm.finditer(s,start,end))
             if not ps and reg in {'LUTBezier','BezierSpline','AudioDisplay'}:continue
             if len(ps)!=1:raise ValueError('Expected one view position '+n)
@@ -77,7 +77,7 @@ def parse(s):
     tool_table(main,None,'\t')
     if not nodes:raise ValueError('No tools')
     # Refuse a format with additional node positions outside recognized tool sections.
-    allpos=list(re.finditer(r'ViewInfo\s*=\s*(?:OperatorInfo|GroupInfo|StickyNoteInfo)\s*\{\s*Pos\s*=\s*\{\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')\s*\}',s))
+    allpos=list(re.finditer(r'ViewInfo\s*=\s*(?:OperatorInfo|GroupInfo|StickyNoteInfo|PipeRouterInfo)\s*\{\s*Pos\s*=\s*\{\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')\s*\}',s))
     if len(allpos)!=len(nodes):raise ValueError(f'Unparsed ViewInfo positions: {len(allpos)} != {len(nodes)}')
     return nodes,dict(scopes)
 
@@ -154,8 +154,13 @@ def _layout_scope(nodes,scope,names):
       [e for e in edges if e.source in live and e.target in live],
       reg_ids={n:nodes[n].reg for n in live},
       group_names=[n for n in live if nodes[n].reg=='GroupOperator'])
-    plan=plan_scope(None,snapshot,SemanticPolicy(),{})
-    spine=plan.backbone
+    try:
+        plan=plan_scope(None,snapshot,SemanticPolicy(),{})
+        spine=plan.backbone
+        columns={n:v.column for n,v in plan.placements.items()}
+    except KeyError:
+        spine=[max(sinks,key=lambda n:(len(_ancestors([n],inc)),order[n]))]
+        columns=order
     if not spine or spine[-1] not in sinks:raise ValueError('NodeKit backbone not rooted in selected output')
     # PSD Merge Background is the accumulated cel/composite. A long Loader
     # chain must never take over that horizontal rail. Use the NodeKit-selected
@@ -203,7 +208,7 @@ def _layout_scope(nodes,scope,names):
                     return 0 if direct=='foreground' else 1 if direct=='mask' else 0
                 follows=[lanes[ch] for ch in out[n] if ch in lanes]
                 return int(round(sum(follows)/len(follows))) if follows else 0
-            staged.sort(key=lambda n:(0 if edgekind.get((n,center))=='foreground' else 1 if edgekind.get((n,center))=='mask' else 2, wanted(n),plan.placements[n].column,order[n]))
+            staged.sort(key=lambda n:(0 if edgekind.get((n,center))=='foreground' else 1 if edgekind.get((n,center))=='mask' else 2, wanted(n),columns.get(n,order[n])))
             for n in staged:
                 desired=wanted(n);candidates=[desired]
                 for i in range(1,len(staged)+2):candidates.extend((desired+i,desired-i))
@@ -293,6 +298,26 @@ def live_plan(src):
                 x=(it["left"]+it["right"])/2
                 result.append(dict(name=it["name"],parent="",reg="Underlay",
                     old=[x,it["y"]],new=list(boxes[i]),size=[it["right"]-it["left"],it["h"]]))
+        if scope is not None and scope.startswith('FolderGroup') and nodes[scope].reg=='GroupOperator':
+            # Qualified PSD folder views use a centered local x frame and
+            # positive top-padded y. Never reapply root coordinates inside it.
+            n=nodes[scope]
+            view_start=src.rfind('ViewInfo = GroupInfo',0,n.span[0])
+            pairs=_brace_pairs(src);brace=src.index('{',view_start,n.span[0])
+            shape=re.search(r'Size\s*=\s*\{\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')',src[brace:pairs[brace]+1])
+            if not shape:raise ValueError('Missing native GroupInfo Size')
+            w,h=map(float,shape.groups())
+            def fits(pos):
+                return all(-w/2+55<=x<=w/2-55 and 33<=y<=h-33 for x,y in pos.values())
+            if fits(old) and _preserve_if_readable(nodes,names,[],spine) is not None and _cross_count(edges,old)<=_cross_count(edges,xy):
+                xy=old;preserved=True
+            else:
+                xs=[x for x,y in xy.values()];ys=[y for x,y in xy.values()]
+                mid=(min(xs)+max(xs))/2
+                xy={k:(round(x-mid,3),round(y-min(ys)+65,3)) for k,(x,y) in xy.items()}
+                if not fits(xy):raise ValueError('Group layout does not fit existing native view; no changes made: '+scope)
+        elif scope is None and not items and _preserve_if_readable(nodes,names,[],spine) is not None and _cross_count(edges,old)<=_cross_count(edges,xy):
+            xy=old;preserved=True
         if any(xy[a][0]>=xy[b][0] for a,b in zip(spine,spine[1:])):
             raise ValueError("Canvas rail not left-to-right")
         if len({xy[n] for n in names})!=len(names):

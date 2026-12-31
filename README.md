@@ -156,12 +156,10 @@ installer moves their launchers to its local backup folder.
   compares the exported processing content before/after, retains invisible
   LUTBezier/BezierSpline modifiers, recognizes MediaOut in Resolve's exported
   Saver form, and keeps a small local result receipt under ResolveNodeKit/logs.
-- Expanded/nested GroupOperator layout follows the existing NodeKit recursive
-  product route. No automatic Ungroup, Flatten All, or forced expansion.
+- Native PSD2Fusion folder groups use their existing measured local view size; readable positions are preserved, and modified children are arranged only inside the fixed group bounds. Other grouped graphs retain the existing recursive product route. No automatic Ungroup, Flatten All, or forced expansion.
 
 SS Note / Resolve Studio 21.2.1.7 real-menu verification: 107 visible items
 including three Underlays were arranged, exported processing content was
 identical, all intended annotation member centers were inside their boxes,
 no processing positions overlapped, and one Undo restored the complete
-exported composition byte-for-byte. Expanded actual GroupOperator host QA
-remains separate.
+exported composition byte-for-byte. The later PSD2Fusion section-rail candidate retained its 133 drawable items in 16 scopes without changing any positions when already readable.

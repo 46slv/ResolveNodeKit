@@ -118,7 +118,7 @@ def processing_text(s):
     m=re.search(r"^\tTools\s*=\s*(?:ordered\(\)\s*)?\{",s,re.M)
     if not m:raise ValueError("Missing Tools")
     a=m.end()-1;s=s[a:pairs[a]+1]
-    pat=re.compile(r'(ViewInfo\s*=\s*(?:OperatorInfo|GroupInfo|StickyNoteInfo|UnderlayInfo)\s*\{\s*Pos\s*=\s*\{)\s*'+psd_layout.NUMBER+r'\s*,\s*'+psd_layout.NUMBER+r'\s*\}')
+    pat=re.compile(r'(ViewInfo\s*=\s*(?:OperatorInfo|GroupInfo|StickyNoteInfo|UnderlayInfo|PipeRouterInfo)\s*\{\s*Pos\s*=\s*\{)\s*'+psd_layout.NUMBER+r'\s*,\s*'+psd_layout.NUMBER+r'\s*\}')
     s=pat.sub(r'\1<POSITION>}',s)
     return re.sub(r"^\s*CtrlW(?:Zoom|Shown)\s*=\s*(?:true|false),?\s*$","",s,flags=re.M)
 
