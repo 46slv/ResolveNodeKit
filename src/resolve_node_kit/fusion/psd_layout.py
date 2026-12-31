@@ -12,7 +12,9 @@ try:
 except ImportError:
     from resolve_node_kit.fusion.semantic import SemanticEdge, SemanticPolicy, build_snapshot, plan_scope
 
-VERSION='live-layout-native-1'
+from .expanded_layout import Extent, pack, enclosing_view, fits_view, overlaps
+
+VERSION='live-layout-native-2'
 UPSTREAM_COMMIT='fa941c6ea81685af0bd4e5f3472aedc9fb19acb7'
 UPSTREAM_BLOB='59445aef319f4bdc1e38aca70af11aa405f55922'
 NUMBER=r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
@@ -264,18 +266,25 @@ def _read_underlays(src):
     return items
 
 
-def live_plan(src):
-    """Plan an exported live comp without changing any settings/identities.
+def group_geometry(src,n,pairs=None):
+    pairs=_brace_pairs(src) if pairs is None else pairs
+    start=src.rfind('ViewInfo = GroupInfo',0,n.span[0])
+    if start<0:raise ValueError('Missing GroupInfo: '+n.name)
+    brace=src.index('{',start,n.span[0]);end=pairs[brace]+1
+    view=src[start:end]
+    match=re.search(r'Size\s*=\s*\{\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')\s*\}',view)
+    if not match:raise ValueError('Missing native GroupInfo Size: '+n.name)
+    return tuple(map(float,match.groups())), (start,end), view
 
-    Underlay dimensions stay fixed: FlowView.SetPos is supported, but a host
-    Underlay LoadSettings does not change Size. Fold tall columns into more
-    columns inside the measured fixed rectangle, retaining a horizontal
-    canvas rail. Refuse geometrically ambiguous membership before any write.
-    """
+def live_plan(src):
+    """Reserve each full expanded GroupInfo rectangle.  A legacy group window
+    may be too small: plan a new frame, never pretend SetPos resizes it."""
     nodes,scopes=parse(src)
     items=_read_underlays(src) if re.search(r'^\t\t[A-Za-z_]\w*\s*=\s*Underlay\s*\{',src,re.M) else []
-    result=[]; metrics=[]
-    for scope,names in scopes.items():
+    pairs=_brace_pairs(src);groups={n:group_geometry(src,v,pairs)[0] for n,v in nodes.items() if v.reg=='GroupOperator'}
+    extents={n:Extent.group(groups[n]) if n in groups else Extent() for n in nodes}
+    result=[]; metrics=[]; new_sizes={}
+    for scope,names in reversed(list(scopes.items())):
         xy,spine,edges,cross=_layout_scope(nodes,scope,names)
         if scope is None and items:
             xy,boxes=_pack_live_fixed(nodes,names,xy,items,spine)
@@ -288,9 +297,10 @@ def live_plan(src):
                 if len(hits)>1:raise ValueError("Ambiguous packed Underlay")
                 labels[n]=hits[0] if hits else None
         xy=_reduce_crossings(xy,edges,spine,labels)
-        old={n:nodes[n].old for n in names}
+        old={n:nodes[n].old for n in names};own={n:extents[n] for n in names}
         preserved=False
         if scope is None and items:
+            if groups:raise ValueError('Mixed GroupOperator/Underlay: use the native Group layout without annotation reflow')
             fixed=_preserve_if_readable(nodes,names,items,spine)
             if fixed is not None and _cross_count(edges,old)<_cross_count(edges,xy):
                 xy=old;boxes=fixed;preserved=True
@@ -298,24 +308,25 @@ def live_plan(src):
                 x=(it["left"]+it["right"])/2
                 result.append(dict(name=it["name"],parent="",reg="Underlay",
                     old=[x,it["y"]],new=list(boxes[i]),size=[it["right"]-it["left"],it["h"]]))
-        if scope is not None and scope.startswith('FolderGroup') and nodes[scope].reg=='GroupOperator':
-            # Qualified PSD folder views use a centered local x frame and
-            # positive top-padded y. Never reapply root coordinates inside it.
-            n=nodes[scope]
-            view_start=src.rfind('ViewInfo = GroupInfo',0,n.span[0])
-            pairs=_brace_pairs(src);brace=src.index('{',view_start,n.span[0])
-            shape=re.search(r'Size\s*=\s*\{\s*('+NUMBER+r')\s*,\s*('+NUMBER+r')',src[brace:pairs[brace]+1])
-            if not shape:raise ValueError('Missing native GroupInfo Size')
-            w,h=map(float,shape.groups())
-            def fits(pos):
-                return all(-w/2+55<=x<=w/2-55 and 33<=y<=h-33 for x,y in pos.values())
-            if fits(old) and _preserve_if_readable(nodes,names,[],spine) is not None and _cross_count(edges,old)<=_cross_count(edges,xy):
+        elif groups:
+            # Reserve actual saved expanded window extents, including nested
+            # view frames. Current group bounds may be asymmetric after resize.
+            old_good=not overlaps(old,own,12.) and _preserve_if_readable(nodes,names,[],spine) is not None
+            if scope in groups:old_good=old_good and fits_view(old,own,groups[scope],8.)
+            if old_good and not any(n in new_sizes for n in names):
                 xy=old;preserved=True
             else:
-                xs=[x for x,y in xy.values()];ys=[y for x,y in xy.values()]
-                mid=(min(xs)+max(xs))/2
-                xy={k:(round(x-mid,3),round(y-min(ys)+65,3)) for k,(x,y) in xy.items()}
-                if not fits(xy):raise ValueError('Group layout does not fit existing native view; no changes made: '+scope)
+                # Keep the established semantic grouping/wiring, stretch only
+                # the position grid. This also handles overlapping sibling groups.
+                xy=pack(xy,own,xy[spine[0]][1])
+                if scope in groups:
+                    xy,need=enclosing_view(xy,own);w,h,_,_=groups[scope]
+                    if need[0]>w+.01 or need[1]>h+.01:
+                        new_sizes[scope]=need;extents[scope]=Extent.group(need)
+                    else:
+                        # Center within existing native view, including margin.
+                        assert fits_view(xy,own,groups[scope])
+                if overlaps(xy,own):raise ValueError('Expanded rectangles overlap: '+str(scope))
         elif scope is None and not items and _preserve_if_readable(nodes,names,[],spine) is not None and _cross_count(edges,old)<=_cross_count(edges,xy):
             xy=old;preserved=True
         if any(xy[a][0]>=xy[b][0] for a,b in zip(spine,spine[1:])):
@@ -328,12 +339,33 @@ def live_plan(src):
         metrics.append(dict(scope=scope or "",nodes=len(names),main_rail=spine,
             rail_same_y=max(xy[n][1] for n in spine)-min(xy[n][1] for n in spine)<=33,
             preserved_readable_positions=preserved,
-            before=cost({n:nodes[n].old for n in names}),after=cost(xy),
-            crossings_before=_cross_count(edges,{n:nodes[n].old for n in names}),
-            crossings_after=_cross_count(edges,xy)))
+            before=cost(old),after=cost(xy),crossings_before=_cross_count(edges,old),
+            crossings_after=_cross_count(edges,xy),expanded_rectangle_overlaps=len(overlaps(xy,own))))
         result.extend(dict(name=n,parent=scope or "",reg=nodes[n].reg,
                            old=list(nodes[n].old),new=list(xy[n])) for n in names)
-    return dict(rows=result,scopes=metrics)
+    return dict(rows=result,scopes=list(reversed(metrics)),group_sizes={k:list(v) for k,v in new_sizes.items()})
+
+def resized_copy(src,plan):
+    """Prepare a layout-only alternate comp because the public live SetPos
+    seam cannot resize GroupInfo. Never apply to/delete the source comp."""
+    nodes,scopes=parse(src);pairs=_brace_pairs(src);edits=[];sizes=plan['group_sizes']
+    if any(r['reg']=='Underlay' for r in plan['rows']):raise ValueError('Resize-copy does not support mixed annotations')
+    rows={r['name']:r for r in plan['rows']};assert set(rows)==set(nodes)
+    for name,n in nodes.items():
+        x,y=rows[name]['new']
+        if name not in sizes:
+            edits.append((*n.span,f'{x:.3f}, {y:.3f}'));continue
+        _,span,view=group_geometry(src,n,pairs);w,h,ax,ay=sizes[name]
+        # Preserve all other view flags, including expanded state, and use
+        # the same local coordinate convention as generated PSD2Fusion groups.
+        view=re.sub(r'Pos\s*=\s*\{[^{}]*\}',f'Pos = {{ {x:.3f}, {y:.3f} }}',view,count=1)
+        view=re.sub(r'Size\s*=\s*\{[^{}]*\}',f'Size = {{ {w:.3f}, {h:.3f}, {ax:.3f}, {ay:.4f} }}',view,count=1)
+        view=re.sub(r'\bScale\s*=\s*'+NUMBER,'Scale = 1',view,count=1)
+        view=re.sub(r'\bOffset\s*=\s*\{[^{}]*\}','Offset = { 0, 0 }',view,count=1)
+        edits.append((*span,view))
+    out=src
+    for a,b,v in sorted(edits,reverse=True):out=out[:a]+v+out[b:]
+    return out
 
 def _preserve_if_readable(nodes,names,items,spine):
     """A well-arranged rail must not be worsened to 'do something'."""

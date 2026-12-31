@@ -163,3 +163,20 @@ including three Underlays were arranged, exported processing content was
 identical, all intended annotation member centers were inside their boxes,
 no processing positions overlapped, and one Undo restored the complete
 exported composition byte-for-byte. The later PSD2Fusion section-rail candidate retained its 133 drawable items in 16 scopes without changing any positions when already readable.
+
+### Expanded GroupOperator rectangles (PSD-derived flows)
+
+`Arrange Nodes` now reserves the actual GroupInfo window width/height and
+anchor rather than just the collapsed tool header, including recursively
+nested groups. It keeps the Merge rail horizontal while allocating enough
+column/branch space for the whole expanded frame. Already-readable graphs
+stay untouched. Ordinary position-only changes retain existing tool IDs and
+one Undo transaction.
+
+For legacy PSD graphs whose current group frames cannot contain their full
+nested rectangles, Fusion's tested live SetPos/LoadSettings route does not
+resize GroupInfo. Arrange Nodes emits a **separate, layout-only `.comp` file**
+and displays its path; import this copy if needed. Nothing is changed in the
+original active composition. Copy preflight compares all non-view processing
+text and checks the new rectangles. Very large expanded groups may require
+panning/zooming the flow. Existing Underlay-only flows retain their old path.

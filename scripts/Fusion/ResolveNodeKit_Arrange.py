@@ -258,6 +258,14 @@ def _run():
         log_file = _log_file()
         receipt = log_file.with_name("arrange-nodes-last-result.json") if log_file else None
         result = run(globals(), receipt)
+        if result["status"] == "ARRANGED_COPY":
+            msg = "Existing group windows are too small to resize in place. The original comp is unchanged. Import the arranged copy:\n" + result["copy_path"]
+            print("[Arrange Nodes] " + msg)
+            ui_ask = getattr(ui_comp, "AskUser", None)
+            if callable(ui_ask):
+                ui_ask(TITLE, [{"ID": "CopyPath", "Name": "Arranged copy (original unchanged)", "Type": "Text", "Default": result["copy_path"], "Lines": 2, "ReadOnly": True}])
+            _write_log("arranged-copy", str(result))
+            return 0
         print("[Arrange Nodes] %s nodes; %s moved; Undo available." %
               (result["nodes"], result["moved"]))
         _write_log("live-layout", str(result))

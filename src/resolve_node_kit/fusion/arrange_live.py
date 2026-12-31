@@ -25,8 +25,9 @@ def use_live_layout(comp):
         try: tools=comp.GetToolList()
         except AttributeError: return False
     if tools is None:return False
-    return any(t.GetAttrs().get("TOOLS_RegID") in {"MultiMerge","Underlay"}
-               for t in (tools.values() if isinstance(tools,dict) else tools))
+    return any(a.get("TOOLS_RegID") in {"MultiMerge","Underlay"} or
+               (a.get("TOOLS_RegID")=="GroupOperator" and str(a.get("TOOLS_Name","")).startswith("FolderGroup"))
+               for a in (t.GetAttrs() for t in (tools.values() if isinstance(tools,dict) else tools)))
 
 
 def active_target(g):
@@ -109,6 +110,7 @@ def plan_text(s):
             raise ValueError("Nonfinite position")
     if len({r["name"] for r in p["rows"]})!=len(p["rows"]):
         raise ValueError("Ambiguous names")
+    p["group_sizes"]={aliases.get(name,name):size for name,size in p.get("group_sizes",{}).items()}
     return p
 
 
@@ -121,6 +123,26 @@ def processing_text(s):
     pat=re.compile(r'(ViewInfo\s*=\s*(?:OperatorInfo|GroupInfo|StickyNoteInfo|UnderlayInfo|PipeRouterInfo)\s*\{\s*Pos\s*=\s*\{)\s*'+psd_layout.NUMBER+r'\s*,\s*'+psd_layout.NUMBER+r'\s*\}')
     s=pat.sub(r'\1<POSITION>}',s)
     return re.sub(r"^\s*CtrlW(?:Zoom|Shown)\s*=\s*(?:true|false),?\s*$","",s,flags=re.M)
+
+
+def copy_processing_text(s):
+    """Separate export route: GroupInfo view geometry is display-only."""
+    nodes,_=psd_layout.parse(s);pairs=psd_layout._brace_pairs(s)
+    spans=[psd_layout.group_geometry(s,n,pairs)[1] for n in nodes.values() if n.reg=='GroupOperator']
+    for a,b in sorted(spans,reverse=True):s=s[:a]+'<GROUP_VIEW>'+s[b:]
+    return processing_text(s)
+
+
+def export_resized_copy(initial,plan,work):
+    out=psd_layout.resized_copy(initial,plan)
+    if copy_processing_text(out)!=copy_processing_text(initial):
+        raise ValueError('Expanded copy processing invariant mismatch')
+    verified=plan_text(out)
+    if verified['group_sizes'] or any(m['expanded_rectangle_overlaps'] for m in verified['scopes']):
+        raise ValueError('Expanded copy layout did not fit')
+    path=work/'Arrange Nodes - expanded groups.comp'
+    path.write_text(out,encoding='utf8')
+    return path
 
 
 def lua_literal(s):
@@ -210,6 +232,21 @@ def run(g,log_path=None):
     if not item.ExportFusionComp(str(pre),index):raise RuntimeError("Cannot export current comp")
     initial=pre.read_text("utf8")
     plan=plan_text(initial);digest=processing_text(initial)
+    if plan.get('group_sizes'):
+        # There is no supported live GroupInfo resize in Resolve. A separate
+        # .comp is intentionally generated, leaving the current composition
+        # and Undo history untouched. Never report an in-place success.
+        path=export_resized_copy(initial,plan,work)
+        result=dict(status='ARRANGED_COPY',nodes=len(plan['rows']),moved=0,
+            copy_path=str(path),resized_groups=len(plan['group_sizes']),position_only=True,
+            processing_sha256=hashlib.sha256(copy_processing_text(initial).encode()).hexdigest(),
+            scopes=plan['scopes'])
+        if log_path:
+            log_path=Path(log_path);log_path.parent.mkdir(parents=True,exist_ok=True)
+            log_path.write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding='utf8')
+        # The source export is reproducible and need not consume additional space.
+        pre.unlink()
+        return result
     if identity(active_target(g))!=key:raise RuntimeError("Current composition changed")
     script.write_text(build_lua(plan,receipt),encoding="utf8")
     c.ExecuteFile(str(script))

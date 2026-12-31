@@ -47,7 +47,9 @@ GROUPED='''Composition {
 class GroupedArrangeTests(unittest.TestCase):
     def test_readable_generated_group_preserved(self):
         p=plan_text(GROUPED)
-        self.assertTrue(all(x['old']==x['new'] for x in p['rows']))
+        self.assertTrue(any(x['old']!=x['new'] for x in p['rows'])) # prior collapsed-only rail overlapped expanded group
+        self.assertTrue(all(not m['expanded_rectangle_overlaps'] for m in p['scopes']))
+        self.assertFalse(p['group_sizes'])
         self.assertEqual(p['scopes'][0]['main_rail'],['Backdrop','SectionFolder01','MediaOut1'])
         self.assertEqual(p['scopes'][1]['main_rail'],['Canvas','MM01'])
     def test_disordered_group_keeps_nodes_within_its_actual_view(self):
@@ -58,3 +60,17 @@ class GroupedArrangeTests(unittest.TestCase):
         self.assertEqual(len({tuple(x['new']) for x in children}),len(children))
         self.assertTrue(all(abs(x['new'][0])<=345 and 33<=x['new'][1]<=417 for x in children))
         self.assertNotEqual(processing_text(GROUPED),processing_text(GROUPED.replace('Size = { 800, 450','Size = { 810, 450')))
+
+    def test_old_small_group_yields_separate_processing_identical_copy(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from resolve_node_kit.fusion.arrange_live import export_resized_copy, copy_processing_text
+        tiny=GROUPED.replace('Size = { 800, 450, 400, 24.2424 }','Size = { 200, 120, 100, 24.2424 }')
+        plan=plan_text(tiny)
+        self.assertTrue(plan['group_sizes'])
+        with TemporaryDirectory() as d:
+            path=export_resized_copy(tiny,plan,Path(d));new=path.read_text('utf8')
+            self.assertEqual(copy_processing_text(tiny),copy_processing_text(new))
+            revised=plan_text(new)
+            self.assertFalse(revised['group_sizes'])
+            self.assertFalse(any(m['expanded_rectangle_overlaps'] for m in revised['scopes']))
