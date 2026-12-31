@@ -56,7 +56,7 @@ class InstallerSandboxTests(unittest.TestCase):
         result = run_installer(self.fusion)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("INSTALL VERIFIED", result.stdout)
-        entry = self.fusion / "Scripts" / "Comp" / "ResolveNodeKit_Arrange.py"
+        entry = self.fusion / "Scripts" / "Comp" / "Arrange Nodes.py"
         self.assertTrue(entry.is_file())
         self.assertEqual(sha256_of(entry), sha256_of(ENTRY_SOURCE))
         manifest_path = self.fusion / "ResolveNodeKit" / "install_manifest.json"
@@ -77,12 +77,12 @@ class InstallerSandboxTests(unittest.TestCase):
 
     def test_repair_backs_up_and_restores(self):
         self.assertEqual(run_installer(self.fusion).returncode, 0)
-        entry = self.fusion / "Scripts" / "Comp" / "ResolveNodeKit_Arrange.py"
+        entry = self.fusion / "Scripts" / "Comp" / "Arrange Nodes.py"
         entry.write_text(entry.read_text(encoding="utf-8") + chr(10) + "# drifted line", encoding="utf-8")
         result = run_installer(self.fusion)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sha256_of(entry), sha256_of(ENTRY_SOURCE))
-        backups = list((self.fusion / "ResolveNodeKit" / "backup").rglob("ResolveNodeKit_Arrange.py"))
+        backups = list((self.fusion / "ResolveNodeKit" / "backup").rglob("Arrange Nodes.py"))
         self.assertEqual(len(backups), 1)
         self.assertIn("# drifted line", backups[0].read_text(encoding="utf-8"))
 
@@ -91,14 +91,27 @@ class InstallerSandboxTests(unittest.TestCase):
         result = run_installer(self.fusion, extra=("-Uninstall",))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("UNINSTALL DONE", result.stdout)
-        self.assertFalse((self.fusion / "Scripts" / "Comp" / "ResolveNodeKit_Arrange.py").exists())
+        self.assertFalse((self.fusion / "Scripts" / "Comp" / "Arrange Nodes.py").exists())
         self.assertFalse((self.fusion / "ResolveNodeKit").exists())
         self.assertTrue(self.sibling.is_file())
         again = run_installer(self.fusion, extra=("-Uninstall",))
         self.assertEqual(again.returncode, 0)
 
+    def test_known_duplicate_menu_entries_retired_only_after_install(self):
+        comp=self.fusion/"Scripts"/"Comp"
+        old=comp/"ResolveNodeKit_Arrange.py"
+        old.write_text("# ResolveNodeKit - Arrange",encoding="utf8")
+        psd=comp/"PSD Arrange.py"
+        psd.write_text("# Native Fusion menu entry: layout only\nPSD_ARRANGE_PLANNER_ROOT='demo'",encoding="utf8")
+        result=run_installer(self.fusion)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertFalse(old.exists());self.assertFalse(psd.exists())
+        self.assertTrue((comp/"Arrange Nodes.py").is_file())
+        self.assertEqual(len(list((self.fusion/"ResolveNodeKit"/"backup").rglob("PSD Arrange.py"))),1)
+        self.assertTrue(self.sibling.is_file())
+
     def test_foreign_entry_refuses(self):
-        foreign = self.fusion / "Scripts" / "Comp" / "ResolveNodeKit_Arrange.py"
+        foreign = self.fusion / "Scripts" / "Comp" / "Arrange Nodes.py"
         foreign.write_text("# someone else script", encoding="utf-8")
         result = run_installer(self.fusion)
         self.assertNotEqual(result.returncode, 0)

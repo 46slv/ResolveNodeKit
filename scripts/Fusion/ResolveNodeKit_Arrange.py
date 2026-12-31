@@ -32,7 +32,8 @@ import traceback
 from pathlib import Path
 
 
-TITLE = "ResolveNodeKit - Arrange"
+TITLE = "Arrange Nodes"
+# ResolveNodeKit - Arrange (ownership marker retained for installer migration)
 SCOPE_MESSAGE = "現在のFusionコンポジション全体を整列します。"
 RUN_LOG_NAME = "arrange-run.log"
 
@@ -249,6 +250,18 @@ def _run():
         print("[ResolveNodeKit] Arrange: no active Fusion composition. Open a comp and run again.")
         _write_log("no-comp", "")
         return 2
+
+    # MultiMerge and Underlay use the proven position-only live planner.
+    # Other graphs retain the existing NodeKit Arrange/Preserve path.
+    from resolve_node_kit.fusion.arrange_live import use_live_layout, run
+    if use_live_layout(ui_comp):
+        log_file = _log_file()
+        receipt = log_file.with_name("arrange-nodes-last-result.json") if log_file else None
+        result = run(globals(), receipt)
+        print("[Arrange Nodes] %s nodes; %s moved; Undo available." %
+              (result["nodes"], result["moved"]))
+        _write_log("live-layout", str(result))
+        return 0
 
     ui_session = ArrangeUiSession() if ArrangeUiSession is not None else None
     if ui_session is not None:

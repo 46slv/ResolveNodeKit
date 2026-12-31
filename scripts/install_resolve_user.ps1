@@ -28,7 +28,7 @@ $packageSource = Join-Path $RepoRoot "src\resolve_node_kit"
 $ownDir = Join-Path $FusionRoot "ResolveNodeKit"
 $packageTarget = Join-Path $ownDir "src\resolve_node_kit"
 $compDir = Join-Path $FusionRoot "Scripts\Comp"
-$entryTarget = Join-Path $compDir "ResolveNodeKit_Arrange.py"
+$entryTarget = Join-Path $compDir "Arrange Nodes.py"
 $manifestPath = Join-Path $ownDir $ManifestName
 
 function Write-Utf8NoBom {
@@ -113,7 +113,7 @@ if ($Uninstall) {
     if (Test-Path -LiteralPath $entryTarget -PathType Leaf) {
         if (Test-OwnedEntry -Path $entryTarget) {
             Remove-Item -LiteralPath $entryTarget -Force
-            $removed += "Scripts/Comp/ResolveNodeKit_Arrange.py"
+            $removed += "Scripts/Comp/Arrange Nodes.py"
         } else {
             Write-Output "Comp entry is not ResolveNodeKit-owned; left untouched: $entryTarget"
         }
@@ -150,7 +150,7 @@ if ((Test-Path -LiteralPath $entryTarget -PathType Leaf) -and (-not (Test-OwnedE
 }
 if ((Test-Path -LiteralPath $entryTarget -PathType Leaf) -and (-not $Force)) {
     if ((Get-Sha256 -Path $entryTarget) -ne (Get-Sha256 -Path $entrySource)) {
-        $backupEntry = Join-Path $backupRoot "Scripts\Comp\ResolveNodeKit_Arrange.py"
+        $backupEntry = Join-Path $backupRoot "Scripts\Comp\Arrange Nodes.py"
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backupEntry) | Out-Null
         Copy-Item -LiteralPath $entryTarget -Destination $backupEntry -Force
         Write-Output "Backed up previous entry to: $backupEntry"
@@ -201,8 +201,33 @@ foreach ($item in $expected) {
     if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { $mismatched += ($item.path + " (missing)"); continue }
     if ((Get-Sha256 -Path $target) -ne $item.sha256) { $mismatched += ($item.path + " (hash)") }
 }
-if ((Get-Sha256 -Path $entryTarget) -ne (Get-Sha256 -Path $entrySource)) { $mismatched += "Scripts/Comp/ResolveNodeKit_Arrange.py (hash)" }
+if ((Get-Sha256 -Path $entryTarget) -ne (Get-Sha256 -Path $entrySource)) { $mismatched += "Scripts/Comp/Arrange Nodes.py (hash)" }
 if ($mismatched.Count -gt 0) { throw ("Install verification failed: " + ($mismatched -join ", ")) }
+
+# Retire only the two recognized prior menu entries after verification.
+# Unknown or unrelated scripts are never modified.
+foreach ($name in @("ResolveNodeKit_Arrange.py", "PSD Arrange.py")) {
+    $legacy = Join-Path $compDir $name
+    if (-not (Test-Path -LiteralPath $legacy -PathType Leaf)) { continue }
+    $owned = if ($name -eq "ResolveNodeKit_Arrange.py") {
+        Test-OwnedEntry -Path $legacy
+    } else {
+        $content = Get-Content -LiteralPath $legacy -Raw
+        $content.Contains("PSD_ARRANGE_PLANNER_ROOT") -and
+        $content.Contains("Native Fusion menu entry: layout only")
+    }
+    if (-not $owned) {
+        Write-Output "Unknown legacy menu left untouched: $legacy"
+        continue
+    }
+    $saved = Join-Path $backupRoot ("Scripts\Comp\" + $name)
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $saved) | Out-Null
+    if (Test-Path -LiteralPath $saved) { throw "Legacy backup already exists: $saved" }
+    $hash = Get-Sha256 -Path $legacy
+    Move-Item -LiteralPath $legacy -Destination $saved
+    if ((Get-Sha256 -Path $saved) -ne $hash) { throw "Legacy backup hash mismatch" }
+    Write-Output "Retired duplicate menu: $name"
+}
 
 Write-Output "INSTALL VERIFIED files=$($expected.Count + 1) commit=$($manifest.repo_commit)"
 Write-Output "  entry : $entryTarget"

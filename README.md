@@ -131,3 +131,37 @@ Host-specific claims require structured OpenCode/MCP evidence, exact target iden
 ## Prior art
 
 `SoumyA16-git/Auto-Node-Tree` was reviewed as prior art for graph layout and failure modes. ResolveNodeKit does not vendor or fork that implementation. Blender Node Wrangler is a UX reference only, not a naming, shortcut, UI, or code compatibility target.
+
+
+## Arrange Nodes (Fusion menu)
+
+Install with `scripts/install_resolve_user.ps1`, then open the composition on
+the Fusion page and choose **Workspace → Scripts → Arrange Nodes**. The menu
+replaces the recognized old ResolveNodeKit_Arrange and PSD Arrange entries; the
+installer moves their launchers to its local backup folder.
+
+- Standard Fusion graphs retain the existing hierarchy-preserving NodeKit
+  Arrange path and its confirmation/Undo contract.
+- MultiMerge and supported Underlay graphs use the PSD2Fusion-derived horizontal
+  canvas rail and vertical branch planner, then optimize crossings by exchanging
+  slots within the same row and annotation.
+- Existing Underlays retain their native size and identity. Their position is
+  center X, top Y, not center Y. Tall branches are folded into the available
+  existing rectangle; no resize, layer recreation, connection, parameter or
+  processing change is performed. Ambiguous overlapping annotations or a box
+  too small for readable slots are refused before mutation. Already-readable
+  positions are retained when reflow would increase crossing count; fix only
+  the annotation top in that case.
+- The operation is one native **Arrange Nodes** Undo transaction. The live path
+  compares the exported processing content before/after, retains invisible
+  LUTBezier/BezierSpline modifiers, recognizes MediaOut in Resolve's exported
+  Saver form, and keeps a small local result receipt under ResolveNodeKit/logs.
+- Expanded/nested GroupOperator layout follows the existing NodeKit recursive
+  product route. No automatic Ungroup, Flatten All, or forced expansion.
+
+SS Note / Resolve Studio 21.2.1.7 real-menu verification: 107 visible items
+including three Underlays were arranged, exported processing content was
+identical, all intended annotation member centers were inside their boxes,
+no processing positions overlapped, and one Undo restored the complete
+exported composition byte-for-byte. Expanded actual GroupOperator host QA
+remains separate.
